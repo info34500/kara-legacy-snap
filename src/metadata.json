@@ -1,0 +1,16 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "info34500"
+            }
+        ],
+        "Category": "Appearance",
+        "Description": "Draws the snap preview under the dragged window",
+        "EnabledByDefault": false,
+        "License": "GPL",
+        "Name": "Kara Legacy Snap",
+        "Version": "1.0.0",
+        "Website": "https://github.com/info34500/kara-legacy-snap"
+    }
+}
