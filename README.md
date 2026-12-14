@@ -5,7 +5,7 @@ drag a window to a screen edge or corner (quick tiling), KWin's default outline
 is replaced by a solid, rounded preview that slides from zone to zone and stays
 **under** the window you are dragging.
 
-<!-- Screenshot or short GIF here, e.g. ![Kara Legacy Snap](screenshot.webp) -->
+![Snap preview while dragging a window to the top-right quarter](screenshot.webp)
 
 ## Inspired by Windows 11
 
