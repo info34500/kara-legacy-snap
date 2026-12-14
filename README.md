@@ -2,7 +2,7 @@
 
 An adaptation of the **Windows 11 snap preview** for **KDE Plasma 6**: when you
 drag a window to a screen edge or corner (quick tiling), KWin's default outline
-is replaced by a solid, rounded preview that slides from zone to zone and stays
+is replaced by a rounded preview, solid or translucent, that slides from zone to zone and stays
 **under** the window you are dragging.
 
 ![Snap preview while dragging a window to the top-right quarter](screenshot.webp)
@@ -25,6 +25,8 @@ Kara Legacy Snap brings that behavior to KWin:
   1 px white border.
 - **Color**: fixed gray, your **accent color**, or your **color scheme's
   background** (light or dark).
+- **Opacity**: solid by default, or **translucent** so that the windows and
+  wallpaper behind show through (no blur).
 - Every setting is a single line at the top of one QML file.
 
 ## Requirements
@@ -139,9 +141,19 @@ the first three values for a lighter gray.
 
 ### Transparency
 
-Lower the opacity: the fourth value of `fillColor`, or `accentOpacity` /
-`themeOpacity`. For example `Qt.rgba(0.36, 0.36, 0.36, 0.7)`: the windows and
-wallpaper behind show through, sharp.
+The preview is opaque by default. To make it translucent, lower the opacity of
+the color you use, from `1.0` (opaque) to `0.0` (invisible); around `0.6` to
+`0.8` works well. The windows and wallpaper behind then show through, sharp:
+there is no blur.
+
+| Color in use | Setting to lower | Example |
+|---|---|---|
+| Accent color (`useAccentColor: true`, the default) | `accentOpacity` | `readonly property real accentOpacity: 0.7` |
+| Color scheme (`useThemeColor: true`) | `themeOpacity` | `readonly property real themeOpacity: 0.7` |
+| Fixed gray (`fillColor`) | the fourth value | `Qt.rgba(0.36, 0.36, 0.36, 0.7)` |
+
+The border keeps its own color; for a softer one, make it translucent too, for
+example `borderColor: Qt.rgba(1, 1, 1, 0.5)`.
 
 ### All settings
 
