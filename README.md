@@ -19,8 +19,6 @@ Kara Legacy Snap brings that behavior to KWin:
 - **Stays under the dragged window**, not on top of it.
 - **Smooth transitions**: the preview grows out of the window, then slides between
   zones (quarter, half, maximized) instead of restarting.
-- **No flicker on drop**: the preview stays in place while the application resizes,
-  so you never see the wallpaper, and the window only appears once.
 - **Inset from the screen edges** (8 px) with **rounded corners** (12 px) and a
   1 px white border.
 - **Color**: fixed gray, your **accent color**, or your **color scheme's
