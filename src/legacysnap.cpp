@@ -20,7 +20,9 @@
 #include <effect/effect.h>
 #include <effect/effecthandler.h>
 #include <effect/effectwindow.h>
+#include <outline.h>
 #include <window.h>
+#include <workspace.h>
 
 #include <QHash>
 #include <QWindow>
@@ -36,6 +38,7 @@ public:
     LegacySnapEffect()
     {
         connect(effects, &EffectsHandler::windowAdded, this, &LegacySnapEffect::slotWindowAdded);
+        connect(workspace()->outline(), &Outline::activeChanged, this, &LegacySnapEffect::slotOutlineActiveChanged);
         connect(effects, &EffectsHandler::windowClosed, this, &LegacySnapEffect::slotWindowGone);
         connect(effects, &EffectsHandler::windowDeleted, this, &LegacySnapEffect::slotWindowGone);
         for (EffectWindow *w : effects->stackingOrder()) {
@@ -68,6 +71,16 @@ public:
         return effects->paintScreen(renderTarget, viewport, mask, deviceRegion, screen);
     }
 
+    void prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data) override
+    {
+        // While the dropped window is hidden (see hiddenUntilPlaced), KWin
+        // must still paint what it covers: it is declared non-opaque then.
+        if (m_preview && w == m_parent && hiddenUntilPlaced(w)) {
+            data.setTranslucent();
+        }
+        effects->prePaintWindow(view, w, data);
+    }
+
     bool paintWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const Region &deviceRegion, WindowPaintData &data) override
     {
         if (!m_preview || m_preview->isDeleted()) {
@@ -89,6 +102,9 @@ public:
             m_parent = w;
         }
 
+        // Dropped on a third: hidden until it has the size of the third
+        const bool hidden = (w == m_parent) && hiddenUntilPlaced(w);
+
         if (w == m_parent && !m_paintedEarly) {
             // 1) the preview, with the rest of the effect chain
             WindowPaintData previewData;
@@ -97,11 +113,74 @@ public:
             m_paintedEarly = effects->paintWindow(renderTarget, viewport, m_preview, previewMask, m_screenRegion, previewData);
         }
 
+        if (hidden) {
+            return true; // the preview shows the zone meanwhile
+        }
+
         // 2) the window itself, on top
         return effects->paintWindow(renderTarget, viewport, w, mask, deviceRegion, data);
     }
 
 private:
+    // Access to KWin's (protected) quick-tile/maximize state of a window
+    struct WindowAccess : Window {
+        using Window::electricBorderMode;
+        using Window::isElectricBorderMaximizing;
+        using Window::setElectricBorderMode;
+    };
+
+    // Drop on a third: KWin hides its outline first, then maximizes the
+    // window, and the preview moves it into the third afterwards. X11 apps
+    // (VLC, Audacity...) show that maximized step, and KWin's Maximize effect
+    // animates it from full screen down to the third. When the outline hides
+    // at the end of a drag towards a third, KWin's pending maximize is
+    // replaced by "restore", which does nothing: the window goes straight
+    // into the third.
+    void slotOutlineActiveChanged()
+    {
+        if (workspace()->outline()->isActive() || !m_parent || m_parent->isDeleted()) {
+            return;
+        }
+        Window *win = m_parent->window();
+        if (!win || win->isInteractiveMove() || !(win->*(&WindowAccess::isElectricBorderMaximizing))()) {
+            return; // still dragging (left the edge), or no pending zone
+        }
+        const std::optional<ElectricBorderMode> mode = (win->*(&WindowAccess::electricBorderMode))();
+        if (!mode || !std::holds_alternative<MaximizeMode>(*mode) || std::get<MaximizeMode>(*mode) == MaximizeRestore) {
+            return;
+        }
+        if (!m_preview || m_preview->isDeleted() || !m_preview->internalWindow()) {
+            return;
+        }
+        if (m_preview->internalWindow()->property("hideWindowRect").toRectF().isEmpty()) {
+            return; // not a third: a real maximize
+        }
+        (win->*(&WindowAccess::setElectricBorderMode))(ElectricBorderMode(MaximizeRestore));
+    }
+
+    // After a drop on a third, the preview window publishes the third in
+    // "hideWindowRect". KWin first maximizes the window, then the preview
+    // moves it into the third: the window is not painted until it is there,
+    // so the maximized step never shows.
+    bool hiddenUntilPlaced(EffectWindow *w) const
+    {
+        if (w->isUserMove() || !m_preview || m_preview->isDeleted()) {
+            return false;
+        }
+        const QWindow *internal = m_preview->internalWindow();
+        if (!internal) {
+            return false;
+        }
+        const QRectF target = internal->property("hideWindowRect").toRectF();
+        if (target.isEmpty()) {
+            return false;
+        }
+        const RectF g = w->frameGeometry();
+        const bool placed = qAbs(g.x() - target.x()) <= 8 && qAbs(g.y() - target.y()) <= 8
+            && qAbs(g.width() - target.width()) <= 48 && qAbs(g.height() - target.height()) <= 48;
+        return !placed;
+    }
+
     // Size of a window while it is being dragged, and fix of KWin's restore
     // size when it is dropped into a zone
     void watchMoves(Window *win)
