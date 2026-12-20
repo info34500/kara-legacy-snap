@@ -21,7 +21,7 @@ Kara Legacy Snap brings that behavior to KWin:
   zones (quarter, half, maximized) instead of restarting.
 - **1/3 and 2/3 on the top edge**: the left and right parts of the top edge snap
   the window to the left or right third of the screen; next to a placed third,
-  the rest of the screen (2/3) is offered. Windows placed side by side share
+  the opposite half and quarters offer the rest of the screen (2/3). Windows placed side by side share
   their common edge, and get their original size back when dragged out.
 - **Inset from the screen edges** (8 px) with **rounded corners** (12 px) and a
   1 px white border.
@@ -154,13 +154,10 @@ On the top edge, with no window placed:
 | middle 33 % | maximize |
 | right 33 % | right third |
 
-With a window already placed in the left third (mirrored for the right one):
-
-| Part of the top edge | Offered |
-|---|---|
-| 0 to 33 % | left third, over the placed window |
-| 33 to 50 % | maximize |
-| 50 to 100 % | the rest of the screen (2/3) |
+Once a window is placed in a third (or in a fill zone, or in one of KWin's
+halves or quarters), the top edge only maximizes, on its whole width, as with
+KWin's own tiles; the rest of the screen (2/3) is offered by the opposite half
+and quarters.
 
 - **Filling**: next to a window placed in a third (or filling the space next to
   one) and still against that screen edge, the opposite half and quarters also
@@ -175,8 +172,6 @@ With a window already placed in the left third (mirrored for the right one):
   maximize, the C++ effect fixes KWin's restore size too, so leaving that KWin
   zone gives back the original size. This size is kept for the session only:
   a window closed in a third reopens with the size the app saved.
-- **KWin tiles**: while a window is in one of KWin's halves or quarters on a
-  screen, that screen offers no thirds (the top edge maximizes).
 - The corners keep KWin's quarters. No window is resized automatically when
   another one is snapped.
 - On the drop, KWin's own zone is replaced and the preview moves the window into
@@ -186,7 +181,7 @@ With a window already placed in the left third (mirrored for the right one):
 
 Settings: `enableThirds: false` disables the thirds; `enableFill: false`
 disables the filling; `sideThirdZone` sets the width of each side part of the
-edge when no window is placed (`1 / 3` = three equal parts, `0.25` = 25 %).
+edge (`1 / 3` = three equal parts, `0.25` = 25 %).
 
 ### Transparency
 
