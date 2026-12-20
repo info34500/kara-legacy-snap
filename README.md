@@ -19,10 +19,10 @@ Kara Legacy Snap brings that behavior to KWin:
 - **Stays under the dragged window**, not on top of it.
 - **Smooth transitions**: the preview grows out of the window, then slides between
   zones (quarter, half, maximized) instead of restarting.
-- **Thirds on the top edge**: the left and right parts of the top edge snap the
-  window to the left or right third of the screen; sliding along the edge to the
-  middle offers the center third. Dragging the window out of a third gives it
-  back its original size.
+- **1/3 and 2/3 on the top edge**: the left and right parts of the top edge snap
+  the window to the left or right third of the screen; next to a placed third,
+  the rest of the screen (2/3) is offered. Windows placed side by side share
+  their common edge, and get their original size back when dragged out.
 - **Inset from the screen edges** (8 px) with **rounded corners** (12 px) and a
   1 px white border.
 - **Color**: fixed gray, your **accent color**, or your **color scheme's
@@ -146,33 +146,47 @@ the first three values for a lighter gray.
 KWin itself only knows halves, quarters and maximize. Kara Legacy Snap adds
 thirds on the top edge of the screen:
 
-| Part of the top edge | Reached directly | Reached by sliding along the edge |
-|---|---|---|
-| left 25 % | left third | left third |
-| middle 50 % | maximize | center third |
-| right 25 % | right third | right third |
+On the top edge, with no window placed:
 
-- "Sliding along the edge" means coming from a left or right third, or from a top
-  quarter, without leaving the top edge. To maximize again, leave the edge and
-  come back directly to the middle.
-- The corners keep KWin's quarters.
-- On the drop, KWin maximizes the window and the preview immediately moves it
-  into the third; the preview stays visible meanwhile, so the change is hidden.
-- When a window placed in a third is dragged again, it gets back the size it had
-  before the snap (unless it was resized by hand in between).
-- That size is also what KWin restores later: when a window taken out of a third
-  is dropped into one of KWin's halves, quarters or maximize, KWin would remember
-  the third's size (the size at the start of the drag). The C++ effect replaces
-  it with the size the window had during the drag, so leaving the KWin zone gives
-  back the original size.
-- X11 apps (VLC, Audacity...): on a drop on a third, KWin would first maximize
-  the window, and its Maximize effect would animate it from full screen down to
-  the third. The C++ effect cancels that maximize, so the window goes straight
-  into the third. This uses KWin internals: it may need an update with a future
-  KWin version.
+| Part of the top edge | Offered |
+|---|---|
+| left 33 % | left third |
+| middle 33 % | maximize |
+| right 33 % | right third |
 
-Settings: `enableThirds: false` disables the thirds; `sideThirdZone` sets the
-width of each side part of the edge (`0.25` = 25 %, `0.33` = three equal parts).
+With a window already placed in the left third (mirrored for the right one):
+
+| Part of the top edge | Offered |
+|---|---|
+| 0 to 33 % | left third, over the placed window |
+| 33 to 50 % | maximize |
+| 50 to 100 % | the rest of the screen (2/3) |
+
+- **Filling**: next to a window placed in a third (or filling the space next to
+  one) and still against that screen edge, the opposite half and quarters also
+  offer the rest of the screen, against that window, even after it was resized.
+  A space freed by dragging a window out can be filled the same way.
+- **Shared edge**: the windows placed by the preview are linked. Resizing one by
+  an edge it shares with another (side by side, or one above the other) moves
+  that edge for both; windows aligned on that edge follow too.
+- **Original size**: a window placed in a third or a fill zone gets back the
+  size it had before, as soon as it is dragged out, even if it was resized
+  since. When it is then dropped into one of KWin's halves, quarters or
+  maximize, the C++ effect fixes KWin's restore size too, so leaving that KWin
+  zone gives back the original size. This size is kept for the session only:
+  a window closed in a third reopens with the size the app saved.
+- **KWin tiles**: while a window is in one of KWin's halves or quarters on a
+  screen, that screen offers no thirds (the top edge maximizes).
+- The corners keep KWin's quarters. No window is resized automatically when
+  another one is snapped.
+- On the drop, KWin's own zone is replaced and the preview moves the window into
+  place; the window is not shown until it is there. X11 apps (VLC, Audacity...)
+  no longer show a maximize animation. This uses KWin internals: it may need an
+  update with a future KWin version.
+
+Settings: `enableThirds: false` disables the thirds; `enableFill: false`
+disables the filling; `sideThirdZone` sets the width of each side part of the
+edge when no window is placed (`1 / 3` = three equal parts, `0.25` = 25 %).
 
 ### Transparency
 
@@ -211,7 +225,8 @@ example `borderColor: Qt.rgba(1, 1, 1, 0.5)`.
 | `graceDelay` | `90` | delay (ms) before the fade-out, once the window has resized |
 | `resizeTimeout` | `350` | maximum wait (ms) for the window to resize after a drop |
 | `enableThirds` | `true` | thirds on the top edge (see above) |
-| `sideThirdZone` | `0.25` | width of each side part of the top edge, as a fraction |
+| `enableFill` | `true` | offer the rest of the screen next to a placed window |
+| `sideThirdZone` | `1 / 3` | width of each side part of the top edge, as a fraction |
 
 ## After a KWin update
 
@@ -282,8 +297,9 @@ Then log out and back in.
 ## Limitations
 
 - The effect must be rebuilt after every KWin update.
-- Thirds are added by the preview, not by KWin: a window in a third is a normal
-  window for KWin (no tile), and the drop briefly goes through maximize.
+- Thirds and fill zones are added by the preview, not by KWin: a window placed
+  there is a normal window for KWin (no tile). The links between windows and
+  their original sizes last for the session only.
 - On immutable distributions (Fedora Kinoite, KDE Linux, SteamOS…), `/usr` is
   read-only, so `./rebuild.sh` cannot install the effect as is.
 - Only tested on Wayland.

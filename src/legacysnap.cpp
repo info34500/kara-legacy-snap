@@ -25,6 +25,7 @@
 #include <workspace.h>
 
 #include <QHash>
+#include <QVariant>
 #include <QWindow>
 
 namespace KWin
@@ -127,6 +128,26 @@ private:
         using Window::electricBorderMode;
         using Window::isElectricBorderMaximizing;
         using Window::setElectricBorderMode;
+        using Window::interactiveMoveOffset;
+    };
+
+    // Linked resize: which edge of the resized window an edge follows
+    enum Edge {
+        None,
+        Left,
+        Right,
+        Top,
+        Bottom,
+    };
+    struct Attached {
+        Window *window;
+        Edge left, right, top, bottom;
+    };
+
+    // A window dropped on a third, with the size it had before
+    struct ThirdPlacement {
+        QRectF third;
+        QSizeF original;
     };
 
     // Drop on a third: KWin hides its outline first, then maximizes the
@@ -138,7 +159,11 @@ private:
     // into the third.
     void slotOutlineActiveChanged()
     {
-        if (workspace()->outline()->isActive() || !m_parent || m_parent->isDeleted()) {
+        if (workspace()->outline()->isActive()) {
+            republish(); // the preview gets up-to-date lists when it shows
+            return;
+        }
+        if (!m_parent || m_parent->isDeleted()) {
             return;
         }
         Window *win = m_parent->window();
@@ -146,16 +171,259 @@ private:
             return; // still dragging (left the edge), or no pending zone
         }
         const std::optional<ElectricBorderMode> mode = (win->*(&WindowAccess::electricBorderMode))();
-        if (!mode || !std::holds_alternative<MaximizeMode>(*mode) || std::get<MaximizeMode>(*mode) == MaximizeRestore) {
+        if (!mode) {
             return;
         }
         if (!m_preview || m_preview->isDeleted() || !m_preview->internalWindow()) {
             return;
         }
-        if (m_preview->internalWindow()->property("hideWindowRect").toRectF().isEmpty()) {
-            return; // not a third: a real maximize
+        const QRectF third = m_preview->internalWindow()->property("hideWindowRect").toRectF();
+        if (third.isEmpty()) {
+            return;
         }
+        // KWin's zone (maximize, half, quarter) is replaced by "restore",
+        // which does nothing: the preview places the window itself
         (win->*(&WindowAccess::setElectricBorderMode))(ElectricBorderMode(MaximizeRestore));
+        m_dropped = win; // hidden until it is in its third
+
+        // Left or right third: other windows may fill the rest of the screen
+        // next to it. Any custom placement is linked: a shared edge follows.
+        const RectF area = workspace()->clientArea(MaximizeArea, win);
+        const bool fullHeight = qAbs(third.y() - area.y()) <= 3 && qAbs(third.height() - area.height()) <= 3;
+        const bool thirdWidth = qAbs(third.width() - area.width() / 3) <= 3;
+        const bool atSide = qAbs(third.x() - area.x()) <= 3 || qAbs(third.right() - area.right()) <= 3;
+        m_linked.insert(win, fullHeight && thirdWidth && atSide);
+
+        // Remember the size the window had while dragged (its original size),
+        // to give it back when it is dragged out of the third. Kept per
+        // window, for the whole session.
+        const QSizeF original = m_moveSize.value(win, win->moveResizeGeometry().size());
+        if (original.isEmpty() || (qAbs(original.width() - third.width()) < 1 && qAbs(original.height() - third.height()) < 1)) {
+            m_thirds.remove(win);
+            return;
+        }
+        m_thirds.insert(win, ThirdPlacement{third, original});
+    }
+
+    // Windows placed by the preview (in a third, or filling the space next to
+    // one) that are against the left or right screen edge, full height and
+    // visible, for the preview: the next snap may fill the rest of the screen
+    // next to them
+    void publishSideWindows(const Window *dragged)
+    {
+        QVariantList list;
+        for (auto it = m_linked.constBegin(); it != m_linked.constEnd(); ++it) {
+            Window *w = it.key();
+            if (w == dragged || w->isMinimized() || !w->isOnCurrentDesktop() || !w->isOnCurrentActivity()) {
+                continue;
+            }
+            const RectF area = workspace()->clientArea(MaximizeArea, w);
+            const RectF g = w->frameGeometry();
+            const bool fullHeight = qAbs(g.y() - area.y()) <= 3 && qAbs(g.height() - area.height()) <= 3;
+            const bool left = qAbs(g.x() - area.x()) <= 3;
+            const bool right = qAbs(g.right() - area.right()) <= 3;
+            if (!fullHeight || left == right) {
+                continue;
+            }
+            QVariantMap entry;
+            entry[QStringLiteral("x")] = g.x();
+            entry[QStringLiteral("y")] = g.y();
+            entry[QStringLiteral("width")] = g.width();
+            entry[QStringLiteral("height")] = g.height();
+            entry[QStringLiteral("left")] = left;
+            entry[QStringLiteral("areaX")] = area.x();
+            entry[QStringLiteral("areaY")] = area.y();
+            entry[QStringLiteral("areaWidth")] = area.width();
+            entry[QStringLiteral("areaHeight")] = area.height();
+            list.append(entry);
+        }
+        m_sideWindows = list;
+
+        // Screens with a window in one of KWin's halves or quarters: no
+        // thirds are offered there
+        QVariantList tiled;
+        const QList<Window *> windows = workspace()->windows();
+        for (Window *w : windows) {
+            if (w == dragged || !w->isNormalWindow() || w->isMinimized() || w->isDeleted()
+                || !w->isOnCurrentDesktop() || !w->isOnCurrentActivity()) {
+                continue;
+            }
+            const QuickTileMode tileMode = w->requestedQuickTileMode();
+            if (tileMode == QuickTileMode(QuickTileFlag::None) || (tileMode & QuickTileFlag::Custom)) {
+                continue;
+            }
+            const RectF area = workspace()->clientArea(MaximizeArea, w);
+            QVariantMap entry;
+            entry[QStringLiteral("areaX")] = area.x();
+            entry[QStringLiteral("areaY")] = area.y();
+            entry[QStringLiteral("areaWidth")] = area.width();
+            entry[QStringLiteral("areaHeight")] = area.height();
+            tiled.append(entry);
+        }
+        m_tiledScreens = tiled;
+        applySideWindows();
+    }
+
+    // Lists sent again (a window was tiled or untiled by KWin, the preview
+    // shows), without the window being dragged
+    void republish()
+    {
+        Window *dragged = nullptr;
+        if (m_parent && !m_parent->isDeleted() && m_parent->window() && m_parent->window()->isInteractiveMove()) {
+            dragged = m_parent->window();
+        }
+        publishSideWindows(dragged);
+    }
+
+    void applySideWindows()
+    {
+        if (!m_preview || m_preview->isDeleted()) {
+            return;
+        }
+        if (QWindow *internal = m_preview->internalWindow()) {
+            internal->setProperty("sideWindows", m_sideWindows);
+            internal->setProperty("tiledScreens", m_tiledScreens);
+        }
+    }
+
+    // Start of a resize of a linked window: find the edges of the other
+    // linked windows that are attached to one of its edges, either facing it
+    // (side by side, or one above the other) or aligned with it (same line)
+    void startLinkedResize(Window *win)
+    {
+        m_resizing = nullptr;
+        m_attached.clear();
+        if (!m_linked.contains(win)) {
+            return;
+        }
+        const RectF g = win->moveResizeGeometry();
+        const auto near = [](qreal a, qreal b) {
+            return qAbs(a - b) <= 8;
+        };
+        for (auto it = m_linked.constBegin(); it != m_linked.constEnd(); ++it) {
+            Window *w = it.key();
+            if (w == win || w->isMinimized() || !w->isOnCurrentDesktop() || !w->isOnCurrentActivity()) {
+                continue;
+            }
+            const RectF o = w->frameGeometry();
+            const bool overlapY = o.y() < g.bottom() - 1 && o.bottom() > g.y() + 1;
+            const bool overlapX = o.x() < g.right() - 1 && o.right() > g.x() + 1;
+            const bool stacked = overlapX && (near(o.y(), g.bottom()) || near(o.bottom(), g.y()));
+            const bool besides = overlapY && (near(o.x(), g.right()) || near(o.right(), g.x()));
+            Attached at{w, None, None, None, None};
+            if (overlapY && near(o.x(), g.right())) {
+                at.left = Right;
+            } else if (stacked && near(o.x(), g.x())) {
+                at.left = Left;
+            }
+            if (overlapY && near(o.right(), g.x())) {
+                at.right = Left;
+            } else if (stacked && near(o.right(), g.right())) {
+                at.right = Right;
+            }
+            if (overlapX && near(o.y(), g.bottom())) {
+                at.top = Bottom;
+            } else if (besides && near(o.y(), g.y())) {
+                at.top = Top;
+            }
+            if (overlapX && near(o.bottom(), g.y())) {
+                at.bottom = Top;
+            } else if (besides && near(o.bottom(), g.bottom())) {
+                at.bottom = Bottom;
+            }
+            if (at.left != None || at.right != None || at.top != None || at.bottom != None) {
+                m_attached.append(at);
+            }
+        }
+        if (!m_attached.isEmpty()) {
+            m_resizing = win;
+        }
+    }
+
+    static qreal edgeOf(const RectF &g, Edge e)
+    {
+        switch (e) {
+        case Left:
+            return g.x();
+        case Right:
+            return g.right();
+        case Top:
+            return g.y();
+        case Bottom:
+            return g.bottom();
+        default:
+            return 0;
+        }
+    }
+
+    // The attached edges follow the resized window
+    void linkedResizeStep(Window *win, const RectF &geometry)
+    {
+        if (win != m_resizing) {
+            return;
+        }
+        for (const Attached &at : std::as_const(m_attached)) {
+            const RectF o = at.window->moveResizeGeometry();
+            const QSizeF minSize = at.window->minSize();
+            const qreal minW = qMax<qreal>(minSize.width(), 50);
+            const qreal minH = qMax<qreal>(minSize.height(), 50);
+            qreal x0 = o.x(), x1 = o.right(), y0 = o.y(), y1 = o.bottom();
+            if (at.left != None) {
+                x0 = qMin(edgeOf(geometry, at.left), x1 - minW);
+            }
+            if (at.right != None) {
+                x1 = qMax(edgeOf(geometry, at.right), x0 + minW);
+            }
+            if (at.top != None) {
+                y0 = qMin(edgeOf(geometry, at.top), y1 - minH);
+            }
+            if (at.bottom != None) {
+                y1 = qMax(edgeOf(geometry, at.bottom), y0 + minH);
+            }
+            if (qAbs(x0 - o.x()) >= 1 || qAbs(x1 - o.right()) >= 1 || qAbs(y0 - o.y()) >= 1 || qAbs(y1 - o.bottom()) >= 1) {
+                at.window->moveResize(RectF(x0, y0, x1 - x0, y1 - y0));
+            }
+        }
+    }
+
+    void forgetLinked(Window *win)
+    {
+        m_linked.remove(win);
+        m_attached.removeIf([win](const Attached &at) {
+            return at.window == win;
+        });
+        if (m_resizing == win) {
+            m_resizing = nullptr;
+        }
+    }
+
+    // Gives the dragged window this size, with the cursor at the same
+    // relative spot
+    static void restoreSize(Window *win, const QSizeF &size)
+    {
+        const QPointF anchor = win->interactiveMoveResizeAnchor();
+        const QPointF offset = (win->*(&WindowAccess::interactiveMoveOffset))();
+        win->moveResize(RectF(anchor.x() - size.width() * offset.x(), anchor.y() - size.height() * offset.y(),
+                              size.width(), size.height()));
+    }
+
+    // Start of a drag or resize of a window placed in a third
+    void thirdWindowGrabbed(Window *win)
+    {
+        const auto it = m_thirds.constFind(win);
+        if (it == m_thirds.constEnd()) {
+            return;
+        }
+        if (!win->isInteractiveMove()) {
+            return; // resized by hand (or by a linked window): still placed
+        }
+        const ThirdPlacement placement = it.value();
+        m_thirds.erase(it);
+        if (win->requestedMaximizeMode() != MaximizeRestore || win->requestedTile()) {
+            return; // maximized or tiled by KWin since: KWin restores it
+        }
+        // Dragged out of its zone, even resized by hand since: original size
+        restoreSize(win, placement.original);
     }
 
     // After a drop on a third, the preview window publishes the third in
@@ -164,7 +432,7 @@ private:
     // so the maximized step never shows.
     bool hiddenUntilPlaced(EffectWindow *w) const
     {
-        if (w->isUserMove() || !m_preview || m_preview->isDeleted()) {
+        if (!m_dropped || w->window() != m_dropped || w->isUserMove() || !m_preview || m_preview->isDeleted()) {
             return false;
         }
         const QWindow *internal = m_preview->internalWindow();
@@ -185,14 +453,36 @@ private:
     // size when it is dropped into a zone
     void watchMoves(Window *win)
     {
+        connect(win, &Window::quickTileModeChanged, this, &LegacySnapEffect::republish);
+        connect(win, &Window::requestedTileChanged, this, &LegacySnapEffect::republish);
+        connect(win, &Window::minimizedChanged, this, &LegacySnapEffect::republish);
+        connect(win, &Window::interactiveMoveResizeStarted, this, [this, win]() {
+            if (win->isInteractiveMove()) {
+                // New drag: this is now the dragged window (not the one
+                // dropped before, which would be hidden for a frame)
+                m_parent = win->effectWindow();
+                m_dropped = nullptr;
+                forgetLinked(win); // moved: no longer snapped
+                publishSideWindows(win);
+            } else if (win->isInteractiveResize()) {
+                startLinkedResize(win);
+            }
+            thirdWindowGrabbed(win);
+        });
         connect(win, &Window::interactiveMoveResizeStepped, this, [this, win](const RectF &geometry) {
             if (win->isInteractiveMove()) {
                 m_moveSize.insert(win, geometry.size());
+            } else if (win->isInteractiveResize()) {
+                linkedResizeStep(win, geometry);
             }
         });
         // Emitted at the very end of the drop, after KWin has tiled or
         // maximized the window and stored its restore geometry
         connect(win, &Window::interactiveMoveResizeFinished, this, [this, win]() {
+            if (win == m_resizing) {
+                m_resizing = nullptr;
+                m_attached.clear();
+            }
             const auto it = m_moveSize.constFind(win);
             if (it == m_moveSize.constEnd()) {
                 return;
@@ -225,12 +515,18 @@ private:
         const QWindow *internal = w->internalWindow();
         if (w->isOutline() || (internal && internal->property("outlinePreview").toBool())) {
             m_preview = w;
+            applySideWindows();
         }
     }
 
     void slotWindowGone(EffectWindow *w)
     {
         m_moveSize.remove(w->window());
+        m_thirds.remove(w->window());
+        forgetLinked(w->window());
+        if (w->window() == m_dropped) {
+            m_dropped = nullptr;
+        }
         if (w == m_preview) {
             // The preview may be recreated (zone change, drop): keep the
             // parent window, otherwise the new preview would be painted over
@@ -248,6 +544,13 @@ private:
     bool m_paintedEarly = false;
     Region m_screenRegion;
     QHash<Window *, QSizeF> m_moveSize;
+    QHash<Window *, ThirdPlacement> m_thirds;
+    Window *m_dropped = nullptr; // last window dropped on a third
+    QHash<Window *, bool> m_linked;   // placed by the preview; true = left/right third
+    QVariantList m_sideWindows;       // published to the preview
+    QVariantList m_tiledScreens;      // published to the preview
+    Window *m_resizing = nullptr;     // linked window being resized
+    QList<Attached> m_attached;       // edges following the resized window
 };
 
 KWIN_EFFECT_FACTORY_SUPPORTED(LegacySnapEffect, "metadata.json", return LegacySnapEffect::supported();)
