@@ -535,9 +535,11 @@ QuickWindow.Window {
                     root.moveTo(root.target());
                 }
             }
+            // The lists may arrive after the preview has shown (it can be
+            // created at the start of a drag): the zone is decided again
             onSideWindowsChanged: {
                 if (outline.active && root.previewShown()) {
-                    root.updateLiveTarget();
+                    root.updateMode(outline.geometry);
                     root.moveTo(root.target());
                 }
             }

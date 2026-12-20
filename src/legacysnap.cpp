@@ -219,9 +219,11 @@ private:
             }
             const RectF area = workspace()->clientArea(MaximizeArea, w);
             const RectF g = w->frameGeometry();
-            const bool fullHeight = qAbs(g.y() - area.y()) <= 3 && qAbs(g.height() - area.height()) <= 3;
-            const bool left = qAbs(g.x() - area.x()) <= 3;
-            const bool right = qAbs(g.right() - area.right()) <= 3;
+            // Some apps (terminals, VLC...) round their size: a window in a
+            // third may stop a few pixels short of the bottom or right edge
+            const bool fullHeight = qAbs(g.y() - area.y()) <= 8 && g.bottom() >= area.bottom() - 48;
+            const bool left = qAbs(g.x() - area.x()) <= 8;
+            const bool right = !left && g.right() >= area.right() - 48;
             if (!fullHeight || left == right) {
                 continue;
             }
