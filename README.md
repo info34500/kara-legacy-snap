@@ -178,7 +178,8 @@ KWin's halves or quarters, the top edge only maximizes, on its whole width.
   offer the rest of the screen, against that window, even after it was resized.
   A space freed by dragging a window out can be filled the same way.
   Two windows stacked against the same screen edge (top and bottom of the 2/3)
-  count as one: the space next to them is filled too.
+  count as one: the space next to them is filled too. When the edge between them
+  was moved, the corner left free is filled up to that edge.
 - **Shared edge**: the windows placed by the preview are linked. Resizing one by
   an edge it shares with another (side by side, or one above the other) moves
   that edge for both; windows aligned on that edge follow too.

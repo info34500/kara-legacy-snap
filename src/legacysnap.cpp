@@ -211,11 +211,13 @@ private:
     // one) that are against the left or right screen edge, full height and
     // visible, for the preview: the next snap may fill the rest of the screen
     // next to them. Windows stacked against the same edge (top and bottom of
-    // the 2/3) count as one when together they cover the full height.
+    // the 2/3) count as one when together they cover the full height;
+    // they are also listed one by one, for the height of the free one.
     void publishSideWindows(const Window *dragged)
     {
         QVariantList list;
-        const auto publish = [&list](const RectF &g, bool left, const RectF &area) {
+        QVariantList parts;
+        const auto entryFor = [](const RectF &g, bool left, const RectF &area) {
             QVariantMap entry;
             entry[QStringLiteral("x")] = g.x();
             entry[QStringLiteral("y")] = g.y();
@@ -226,7 +228,7 @@ private:
             entry[QStringLiteral("areaY")] = area.y();
             entry[QStringLiteral("areaWidth")] = area.width();
             entry[QStringLiteral("areaHeight")] = area.height();
-            list.append(entry);
+            return entry;
         };
         struct Stack {
             RectF area;
@@ -234,8 +236,12 @@ private:
             QList<RectF> parts;
         };
         QList<Stack> stacks;
-        for (auto it = m_linked.constBegin(); it != m_linked.constEnd(); ++it) {
-            Window *w = it.key();
+        // From bottom to top: the last entries are the windows on top
+        const QList<Window *> stacking = workspace()->stackingOrder();
+        for (Window *w : stacking) {
+            if (!m_linked.contains(w)) {
+                continue;
+            }
             if (w == dragged || w->isMinimized() || !w->isOnCurrentDesktop() || !w->isOnCurrentActivity()) {
                 continue;
             }
@@ -250,7 +256,11 @@ private:
                 continue;
             }
             if (fullHeight) {
-                publish(g, left, area);
+                list.append(entryFor(g, left, area));
+                // It hides the stacked windows below it on that side
+                stacks.removeIf([&](const Stack &other) {
+                    return other.left == left && other.area == area;
+                });
                 continue;
             }
             auto stack = std::find_if(stacks.begin(), stacks.end(), [&](const Stack &other) {
@@ -262,6 +272,9 @@ private:
             stack->parts.append(g);
         }
         for (Stack &stack : stacks) {
+            for (const RectF &g : std::as_const(stack.parts)) {
+                parts.append(entryFor(g, stack.left, stack.area));
+            }
             std::sort(stack.parts.begin(), stack.parts.end(), [](const RectF &a, const RectF &b) {
                 return a.y() < b.y();
             });
@@ -278,10 +291,11 @@ private:
                 x1 = qMax(x1, g.right());
             }
             if (covered >= area.bottom() - 48) {
-                publish(RectF(x0, area.y(), x1 - x0, area.height()), stack.left, area);
+                list.append(entryFor(RectF(x0, area.y(), x1 - x0, area.height()), stack.left, area));
             }
         }
         m_sideWindows = list;
+        m_partWindows = parts;
 
         // Screens with a window in one of KWin's halves or quarters: no
         // thirds are offered there
@@ -325,6 +339,7 @@ private:
             return;
         }
         if (QWindow *internal = m_preview->internalWindow()) {
+            internal->setProperty("partWindows", m_partWindows); // before sideWindows, which updates the zone
             internal->setProperty("sideWindows", m_sideWindows);
             internal->setProperty("tiledScreens", m_tiledScreens);
         }
@@ -592,6 +607,7 @@ private:
     Window *m_dropped = nullptr; // last window dropped on a third
     QHash<Window *, bool> m_linked;   // placed by the preview; true = left/right third
     QVariantList m_sideWindows;       // published to the preview
+    QVariantList m_partWindows;       // published to the preview: top and bottom windows
     QVariantList m_tiledScreens;      // published to the preview
     Window *m_resizing = nullptr;     // linked window being resized
     QList<Attached> m_attached;       // edges following the resized window

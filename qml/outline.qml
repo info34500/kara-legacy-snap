@@ -235,6 +235,41 @@ QuickWindow.Window {
         updateLiveTarget();
     }
 
+    // Top or bottom part of a side (KWin's quarter g) next to a window already
+    // placed in the other part (preview.partWindows, the topmost last): up to
+    // the edge of that window, even resized. With only a window in the same
+    // part, its own zone. null if there is none.
+    function splitHeight(g, a, onLeft) {
+        const list = preview ? preview.partWindows : null;
+        if (!list || g.height > a.height - 3) {
+            return null;
+        }
+        const top = Math.abs(g.y - a.y) <= 3;
+        let same = null;
+        for (let i = list.length - 1; i >= 0; --i) {
+            const e = list[i];
+            if (e.left !== onLeft || Math.abs(e.areaX - a.x) > 3 || Math.abs(e.areaY - a.y) > 3) {
+                continue;
+            }
+            const inSame = (Math.abs(e.y - a.y) <= 8) === top;
+            if (inSame && same) {
+                continue;
+            }
+            // Horizontal edge of that window, inside the screen
+            const edge = (inSame === top) ? e.y + e.height : e.y;
+            const height = top ? edge - a.y : a.y + a.height - edge;
+            if (height < 100) {
+                continue;
+            }
+            const zone = { y: top ? a.y : edge, height: height };
+            if (!inSame) {
+                return zone;
+            }
+            same = zone;
+        }
+        return same;
+    }
+
     // Zone offered instead of KWin's half or quarter g on a screen with a
     // window placed on a side; null if it does not apply. The screen is split
     // at the edge of the placed windows (1/3 and 2/3): each side offers its
@@ -276,6 +311,10 @@ QuickWindow.Window {
         }
         const x = onLeft ? a.x : rightEdge;
         const width = onLeft ? leftWidth : rightWidth;
+        const split = splitHeight(g, a, onLeft);
+        if (split && width >= 100) {
+            return Qt.rect(x, split.y, width, split.height);
+        }
         const narrow = width < (onLeft ? rightWidth : leftWidth) - 3;
         const r = narrow ? Qt.rect(x, a.y, width, a.height) : Qt.rect(x, g.y, width, g.height);
         return r.width >= 100 ? r : null;
@@ -588,7 +627,15 @@ QuickWindow.Window {
             // Screens with a window in one of KWin's halves or quarters (no
             // thirds there), set by the C++ effect too: [{areaX, ...}]
             property var tiledScreens: []
+            // Windows placed in the top or bottom part of a side
+            property var partWindows: []
             onTiledScreensChanged: {
+                if (outline.active && root.previewShown()) {
+                    root.updateMode(outline.geometry);
+                    root.moveTo(root.target());
+                }
+            }
+            onPartWindowsChanged: {
                 if (outline.active && root.previewShown()) {
                     root.updateMode(outline.geometry);
                     root.moveTo(root.target());
