@@ -56,12 +56,12 @@ QuickWindow.Window {
     readonly property real cornerRadius: 12      // px; 0 = square corners
     // Thirds on the top edge: the left and right parts of the edge offer the
     // left and right thirds, the middle maximizes, or offers two thirds when
-    // sliding from a third. Once a window is placed in a third, the opposite part of the top edge, half and quarters offer the
-    // rest of the screen (2/3); the other parts of the top edge maximize.
+    // sliding from a third. Once a window is placed in a third or two thirds,
+    // KWin's halves and quarters are replaced by these two zones, on both
+    // sides; the corners on the 2/3 side offer its top or bottom half. The top
+    // edge offers the zone opposite to the placed window (both zones once both
+    // sides are taken) and maximizes elsewhere.
     // With a window in a KWin half or quarter, the top edge only maximizes.
-    // With both sides taken (1/3 and 2/3), only these two zones are offered,
-    // instead of the halves and quarters; the corners on the 2/3 side offer
-    // its top or bottom half. The middle of the top edge maximizes.
     // Dragging the window out of a third gives it back its original size.
     readonly property bool enableThirds: true
     readonly property bool enableFill: true       // next to a window in a side third, fill the rest of the screen
@@ -235,8 +235,11 @@ QuickWindow.Window {
         updateLiveTarget();
     }
 
-    // The rest of the screen next to the windows in a left or right third,
-    // for KWin's zone g; null if it does not apply
+    // Zone offered instead of KWin's half or quarter g on a screen with a
+    // window placed on a side; null if it does not apply. The screen is split
+    // at the edge of the placed windows (1/3 and 2/3): each side offers its
+    // zone, free or taken. The corners offer the top or bottom half of the
+    // wide zone, and the whole height of the narrow one.
     function fillRect(g) {
         const list = preview ? preview.sideWindows : null;
         if (!enableFill || !list || list.length === 0 || g.width <= 0) {
@@ -263,31 +266,19 @@ QuickWindow.Window {
         }
         const a = area;
         const near = function (u, v) { return Math.abs(u - v) <= 3; };
-        let r = null;
-        if (left !== null && right !== null) {
-            // Both sides taken: only the zones in place, never a half or a
-            // quarter. The corners offer the top or bottom of the wide one
-            // (2/3), and the whole height of the narrow one (1/3).
-            const leftWidth = left - a.x;
-            const rightWidth = a.x + a.width - right;
-            if (near(g.x, a.x) && g.x + g.width < a.x + a.width - 3) {
-                r = (leftWidth < rightWidth - 3) ? Qt.rect(a.x, a.y, leftWidth, a.height)
-                                                 : Qt.rect(a.x, g.y, leftWidth, g.height);
-            } else if (near(g.x + g.width, a.x + a.width) && g.x > a.x + 3) {
-                r = (rightWidth < leftWidth - 3) ? Qt.rect(right, a.y, rightWidth, a.height)
-                                                 : Qt.rect(right, g.y, rightWidth, g.height);
-            }
-        } else if (left !== null && right === null && near(g.x + g.width, a.x + a.width) && g.x > a.x + 3) {
-            r = Qt.rect(left, g.y, a.x + a.width - left, g.height);   // right half or quarter
-        } else if (right !== null && left === null && near(g.x, a.x) && g.x + g.width < a.x + a.width - 3) {
-            r = Qt.rect(a.x, g.y, right - a.x, g.height);             // left half or quarter
+        const leftWidth = (left !== null ? left : right) - a.x;
+        const rightEdge = (right !== null) ? right : left;
+        const rightWidth = a.x + a.width - rightEdge;
+        const onLeft = near(g.x, a.x) && g.x + g.width < a.x + a.width - 3;
+        const onRight = near(g.x + g.width, a.x + a.width) && g.x > a.x + 3;
+        if (!onLeft && !onRight) {
+            return null; // maximize
         }
-        if (r && (left === null || right === null) && r.width < a.width / 2 - 3) {
-            // The rest is the narrow side (1/3, next to a 2/3): never cut
-            // into a top and a bottom half
-            r = Qt.rect(r.x, a.y, r.width, a.height);
-        }
-        return (r && r.width >= 100) ? r : null;
+        const x = onLeft ? a.x : rightEdge;
+        const width = onLeft ? leftWidth : rightWidth;
+        const narrow = width < (onLeft ? rightWidth : leftWidth) - 3;
+        const r = narrow ? Qt.rect(x, a.y, width, a.height) : Qt.rect(x, g.y, width, g.height);
+        return r.width >= 100 ? r : null;
     }
 
     function updateLiveTarget() {

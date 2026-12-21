@@ -158,19 +158,20 @@ On the top edge, with no window placed:
 To get maximize back after sliding, move the cursor away from the top edge and
 back to its middle.
 
-Once a window is placed in a third, the opposite part of the top edge offers
-the rest of the screen (2/3), as do the opposite half and quarters; the other
-parts of the top edge maximize. While a window is in one of KWin's halves or
-quarters, the top edge only maximizes, on its whole width.
+Once a window is placed in a third or in two thirds, the screen is split in
+these two zones, and KWin's halves and quarters are no longer offered there:
 
-Next to a window placed first in two thirds, the opposite side offers the
-remaining third, always full height, also in the corners.
+| Place | Offered |
+|---|---|
+| sides of the screen | the zone on that side (1/3 or 2/3), free or taken |
+| corners on the 2/3 side | its top or bottom half |
+| corners on the 1/3 side | the third, always full height |
+| top edge, opposite to the placed window | the rest of the screen |
+| top edge, elsewhere | maximize |
 
-When both sides are taken (1/3 and 2/3), only these two zones are offered, over
-the placed windows, by the left and right parts of the top edge, the sides and
-the corners of the screen, instead of KWin's halves and quarters. The corners on
-the 2/3 side offer its top or bottom half. The middle of the top edge still
-maximizes.
+Once both sides are taken, the left and right parts of the top edge both offer
+the zone on their side, and its middle maximizes. While a window is in one of
+KWin's halves or quarters, the top edge only maximizes, on its whole width.
 
 - **Filling**: next to a window placed in a third (or filling the space next to
   one) and still against that screen edge, the opposite half and quarters also
@@ -185,8 +186,8 @@ maximizes.
   maximize, the C++ effect fixes KWin's restore size too, so leaving that KWin
   zone gives back the original size. This size is kept for the session only:
   a window closed in a third reopens with the size the app saved.
-- The corners keep KWin's quarters, except when both sides are taken. No window
-  is resized automatically when another one is snapped.
+- With no window placed, the sides and corners keep KWin's halves and quarters.
+  No window is resized automatically when another one is snapped.
 - On the drop, KWin's own zone is replaced and the preview moves the window into
   place; the window is not shown until it is there. X11 apps (VLC, Audacity...)
   no longer show a maximize animation. This uses KWin internals: it may need an
