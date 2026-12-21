@@ -56,8 +56,12 @@ QuickWindow.Window {
     readonly property real cornerRadius: 12      // px; 0 = square corners
     // Thirds on the top edge: the left and right parts of the edge offer the
     // left and right thirds, the middle maximizes. Once a window is placed in
-    // a third (or in a KWin half or quarter), the top edge only maximizes;
-    // the opposite half and quarters offer the rest of the screen (2/3).
+    // a third, the opposite part of the top edge, half and quarters offer the
+    // rest of the screen (2/3); the other parts of the top edge maximize.
+    // With a window in a KWin half or quarter, the top edge only maximizes.
+    // With both sides taken (1/3 and 2/3), only these two zones are offered,
+    // instead of the halves and quarters; the corners on the 2/3 side offer
+    // its top or bottom half. The middle of the top edge maximizes.
     // Dragging the window out of a third gives it back its original size.
     readonly property bool enableThirds: true
     readonly property bool enableFill: true       // next to a window in a side third, fill the rest of the screen
@@ -105,6 +109,7 @@ QuickWindow.Window {
     property bool topEdge: false                 // KWin offers "maximize" right now
     property rect maxArea: Qt.rect(0, 0, 0, 0)   // the usable area of that screen
     property bool thirdMode: false               // a third is offered right now
+    property bool edgeFill: false                // the top edge offers the rest of the screen
     property int thirdIndex: 1                   // 0 = left, 2 = right
     property bool thirdPending: false            // dropped on a third, window not placed yet
     property rect pendingThird: Qt.rect(0, 0, 0, 0)
@@ -154,46 +159,61 @@ QuickWindow.Window {
         return 1;
     }
 
-    // A placed window against a side edge on the screen under the cursor
-    function sideWindowHere() {
+    // Space taken on each side of the screen under the cursor by the placed
+    // windows: { left, right } widths, 0 for a free side
+    function takenWidths() {
+        const taken = { left: 0, right: 0 };
         const list = preview ? preview.sideWindows : null;
         if (!enableFill || !list) {
-            return false;
+            return taken;
         }
         const c = Workspace.cursorPos;
         for (let i = 0; i < list.length; ++i) {
             const e = list[i];
             if (c.x >= e.areaX && c.x < e.areaX + e.areaWidth && c.y >= e.areaY && c.y < e.areaY + e.areaHeight) {
-                return true;
+                if (e.left) {
+                    taken.left = Math.max(taken.left, e.x + e.width - e.areaX);
+                } else {
+                    taken.right = Math.max(taken.right, e.areaX + e.areaWidth - e.x);
+                }
             }
         }
-        return false;
+        return taken;
     }
 
-
-    // Third offered on the top edge, from the cursor position: the left or
-    // right third on the side parts, the whole screen in the middle
+    // Zone offered on the top edge, from the cursor position. The middle
+    // always maximizes. The side parts offer:
+    // - with no window placed, the left or right third;
+    // - with a window placed on one side, the rest of the screen on the other
+    //   side (the part above the window maximizes);
+    // - with both sides taken, the zone in place on that side.
     function updateEdgeThird() {
         const part = edgePart();
-        thirdMode = part !== 1;
-        if (thirdMode) {
+        const taken = takenWidths();
+        const left = taken.left > 0;
+        const right = taken.right > 0;
+        thirdMode = part !== 1 && !left && !right;
+        edgeFill = (part === 0 && right) || (part === 2 && left);
+        if (part !== 1) {
             thirdIndex = part;
         }
     }
 
     // Called for each new zone offered by KWin during a drag
     function updateMode(g) {
-        if (!enableThirds || thirdsBlocked() || sideWindowHere()) {
-            // No thirds (a window is already placed in a third or a fill
-            // zone, or in a KWin half or quarter): the top edge maximizes
+        if (!enableThirds || thirdsBlocked()) {
+            // No thirds (a window is in a KWin half or quarter): the top edge
+            // maximizes
             topEdge = false;
             thirdMode = false;
+            edgeFill = false;
             updateLiveTarget();
             return;
         }
         topEdge = isMaximizeZone(g);
         if (!topEdge) {
             thirdMode = false;
+            edgeFill = false;
         } else {
             maxArea = g;
             updateEdgeThird();
@@ -230,7 +250,20 @@ QuickWindow.Window {
         const a = area;
         const near = function (u, v) { return Math.abs(u - v) <= 3; };
         let r = null;
-        if (left !== null && right === null && near(g.x + g.width, a.x + a.width) && g.x > a.x + 3) {
+        if (left !== null && right !== null) {
+            // Both sides taken: only the zones in place, never a half or a
+            // quarter. The corners offer the top or bottom of the wide one
+            // (2/3), and the whole height of the narrow one (1/3).
+            const leftWidth = left - a.x;
+            const rightWidth = a.x + a.width - right;
+            if (near(g.x, a.x) && g.x + g.width < a.x + a.width - 3) {
+                r = (leftWidth < rightWidth - 3) ? Qt.rect(a.x, a.y, leftWidth, a.height)
+                                                 : Qt.rect(a.x, g.y, leftWidth, g.height);
+            } else if (near(g.x + g.width, a.x + a.width) && g.x > a.x + 3) {
+                r = (rightWidth < leftWidth - 3) ? Qt.rect(right, a.y, rightWidth, a.height)
+                                                 : Qt.rect(right, g.y, rightWidth, g.height);
+            }
+        } else if (left !== null && right === null && near(g.x + g.width, a.x + a.width) && g.x > a.x + 3) {
             r = Qt.rect(left, g.y, a.x + a.width - left, g.height);   // right half or quarter
         } else if (right !== null && left === null && near(g.x, a.x) && g.x + g.width < a.x + a.width - 3) {
             r = Qt.rect(a.x, g.y, right - a.x, g.height);             // left half or quarter
@@ -242,6 +275,11 @@ QuickWindow.Window {
         let r = null;
         if (thirdMode) {
             r = thirdRect(thirdIndex);
+        } else if (edgeFill) {
+            // As the half on that side does
+            const half = maxArea.width / 2;
+            const x = thirdIndex === 2 ? maxArea.x + half : maxArea.x;
+            r = fillRect(Qt.rect(x, maxArea.y, half, maxArea.height));
         } else if (outline.active && !isMaximizeZone(outline.geometry)) {
             r = fillRect(outline.geometry); // half or quarter next to a placed window
         }
@@ -269,6 +307,7 @@ QuickWindow.Window {
         liveTarget = Qt.rect(0, 0, 0, 0);
         topEdge = false;
         thirdMode = false;
+        edgeFill = false;
     }
 
     // Target zone shrunk by the margin
@@ -328,6 +367,7 @@ QuickWindow.Window {
             zone = outline.geometry;
         }
         thirdMode = false;
+        edgeFill = false;
         liveTarget = Qt.rect(0, 0, 0, 0);
         // Let KWin finish handling the drop before deciding
         Qt.callLater(decideHide);
