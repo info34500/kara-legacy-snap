@@ -28,6 +28,8 @@
 #include <QVariant>
 #include <QWindow>
 
+#include <algorithm>
+
 namespace KWin
 {
 
@@ -208,10 +210,30 @@ private:
     // Windows placed by the preview (in a third, or filling the space next to
     // one) that are against the left or right screen edge, full height and
     // visible, for the preview: the next snap may fill the rest of the screen
-    // next to them
+    // next to them. Windows stacked against the same edge (top and bottom of
+    // the 2/3) count as one when together they cover the full height.
     void publishSideWindows(const Window *dragged)
     {
         QVariantList list;
+        const auto publish = [&list](const RectF &g, bool left, const RectF &area) {
+            QVariantMap entry;
+            entry[QStringLiteral("x")] = g.x();
+            entry[QStringLiteral("y")] = g.y();
+            entry[QStringLiteral("width")] = g.width();
+            entry[QStringLiteral("height")] = g.height();
+            entry[QStringLiteral("left")] = left;
+            entry[QStringLiteral("areaX")] = area.x();
+            entry[QStringLiteral("areaY")] = area.y();
+            entry[QStringLiteral("areaWidth")] = area.width();
+            entry[QStringLiteral("areaHeight")] = area.height();
+            list.append(entry);
+        };
+        struct Stack {
+            RectF area;
+            bool left;
+            QList<RectF> parts;
+        };
+        QList<Stack> stacks;
         for (auto it = m_linked.constBegin(); it != m_linked.constEnd(); ++it) {
             Window *w = it.key();
             if (w == dragged || w->isMinimized() || !w->isOnCurrentDesktop() || !w->isOnCurrentActivity()) {
@@ -224,20 +246,40 @@ private:
             const bool fullHeight = qAbs(g.y() - area.y()) <= 8 && g.bottom() >= area.bottom() - 48;
             const bool left = qAbs(g.x() - area.x()) <= 8;
             const bool right = !left && g.right() >= area.right() - 48;
-            if (!fullHeight || left == right) {
+            if (left == right) {
                 continue;
             }
-            QVariantMap entry;
-            entry[QStringLiteral("x")] = g.x();
-            entry[QStringLiteral("y")] = g.y();
-            entry[QStringLiteral("width")] = g.width();
-            entry[QStringLiteral("height")] = g.height();
-            entry[QStringLiteral("left")] = left;
-            entry[QStringLiteral("areaX")] = area.x();
-            entry[QStringLiteral("areaY")] = area.y();
-            entry[QStringLiteral("areaWidth")] = area.width();
-            entry[QStringLiteral("areaHeight")] = area.height();
-            list.append(entry);
+            if (fullHeight) {
+                publish(g, left, area);
+                continue;
+            }
+            auto stack = std::find_if(stacks.begin(), stacks.end(), [&](const Stack &other) {
+                return other.left == left && other.area == area;
+            });
+            if (stack == stacks.end()) {
+                stack = stacks.insert(stacks.end(), Stack{area, left, {}});
+            }
+            stack->parts.append(g);
+        }
+        for (Stack &stack : stacks) {
+            std::sort(stack.parts.begin(), stack.parts.end(), [](const RectF &a, const RectF &b) {
+                return a.y() < b.y();
+            });
+            const RectF &area = stack.area;
+            qreal covered = area.y(); // covered from the top down to here
+            qreal x0 = area.right();
+            qreal x1 = area.x();
+            for (const RectF &g : std::as_const(stack.parts)) {
+                if (g.y() > covered + 48) {
+                    break; // a hole
+                }
+                covered = qMax(covered, g.bottom());
+                x0 = qMin(x0, g.x());
+                x1 = qMax(x1, g.right());
+            }
+            if (covered >= area.bottom() - 48) {
+                publish(RectF(x0, area.y(), x1 - x0, area.height()), stack.left, area);
+            }
         }
         m_sideWindows = list;
 
