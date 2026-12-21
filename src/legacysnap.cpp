@@ -69,20 +69,6 @@ public:
         // Each screen is painted separately: reset on every pass.
         m_paintedEarly = false;
         m_screenRegion = deviceRegion;
-        // Level of the dragged window in the stacking order: the preview is
-        // painted just below it, or just below the first window above it when
-        // the dragged window itself is not repainted in this frame (only
-        // another window changed, like a playing video). Otherwise the
-        // preview would go from below to above such a window, frame after
-        // frame, and flicker with it.
-        m_stacking = effects->stackingOrder();
-        m_parentLevel = m_parent ? m_stacking.indexOf(m_parent) : -1;
-        // Dragged window painted above everything (see paintWindow): only
-        // when the preview is painted on this screen, since the dragged
-        // window is then painted in the preview's turn
-        m_dragOnTop = m_parent && !m_parent->isDeleted() && m_parent->isUserMove()
-            && m_preview && !m_preview->isDeleted() && m_preview->isVisible() && m_preview->opacity() > 0.01
-            && (!screen || m_preview->frameGeometry().intersects(RectF(screen->geometry())));
         return effects->paintScreen(renderTarget, viewport, mask, deviceRegion, screen);
     }
 
@@ -102,22 +88,11 @@ public:
             return effects->paintWindow(renderTarget, viewport, w, mask, deviceRegion, data);
         }
 
-        // While dragging, the preview and then the dragged window are painted
-        // in the preview's turn, above every other window: a window that
-        // comes to the front by itself (VLC at each new video) cannot cover
-        // them
-        const bool dragOnTop = m_dragOnTop && m_parent && !m_parent->isDeleted();
-
         if (w == m_preview) {
-            bool ok = true;
-            if (!m_paintedEarly) {
-                ok = effects->paintWindow(renderTarget, viewport, w, mask, deviceRegion, data);
+            if (m_paintedEarly) {
+                return true; // already painted under the dragged window
             }
-            if (dragOnTop) {
-                WindowPaintData parentData;
-                ok = effects->paintWindow(renderTarget, viewport, m_parent, m_parentMask, m_screenRegion, parentData) && ok;
-            }
-            return ok;
+            return effects->paintWindow(renderTarget, viewport, w, mask, deviceRegion, data);
         }
 
         // "Parent" window: the one being dragged. It is remembered after the
@@ -127,18 +102,11 @@ public:
         if (w->isUserMove()) {
             m_parent = w;
         }
-        if (dragOnTop && w == m_parent) {
-            m_parentMask = mask;
-            return true; // painted later, above everything
-        }
 
         // Dropped on a third: hidden until it has the size of the third
         const bool hidden = (w == m_parent) && hiddenUntilPlaced(w);
 
-        const bool atOrAboveParent = w == m_parent
-            || (m_parentLevel >= 0 && m_stacking.indexOf(w) > m_parentLevel && !w->isOutline()
-                && !(w->internalWindow() && w->internalWindow()->property("outlinePreview").toBool()));
-        if (atOrAboveParent && !m_paintedEarly && !dragOnTop) {
+        if (w == m_parent && !m_paintedEarly) {
             // 1) the preview, with the rest of the effect chain
             WindowPaintData previewData;
             previewData.setOpacity(m_preview->opacity()); // follows the QML fade
@@ -580,10 +548,6 @@ private:
     QHash<Window *, QSizeF> m_moveSize;
     QHash<Window *, ThirdPlacement> m_thirds;
     Window *m_dropped = nullptr; // last window dropped on a third
-    QList<EffectWindow *> m_stacking; // stacking order of the frame being painted
-    int m_parentLevel = -1;           // index of the dragged window in it
-    int m_parentMask = PAINT_WINDOW_TRANSLUCENT; // paint mask of the dragged window
-    bool m_dragOnTop = false;         // this frame: dragged window painted above everything
     QHash<Window *, bool> m_linked;   // placed by the preview; true = left/right third
     QVariantList m_sideWindows;       // published to the preview
     QVariantList m_tiledScreens;      // published to the preview
