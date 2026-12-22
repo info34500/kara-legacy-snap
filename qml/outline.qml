@@ -299,15 +299,18 @@ QuickWindow.Window {
     }
 
     // Zone offered instead of KWin's half or quarter g on a screen with
-    // windows placed full height (preview.sideWindows: against the left or
-    // right edge, or in the middle); null if it does not apply. Each side
+    // windows placed (preview.sideWindows: full height, against the left or
+    // right edge, or in the middle; preview.partWindows: in the top or bottom
+    // part of a side); null if it does not apply. Each side
     // offers its own zone if a window is placed against it, otherwise the
     // free space up to the placed windows. The corners offer the top or
     // bottom half of a zone wider than half the screen, and the whole height
     // of a narrower one (a third is never cut).
     function fillRect(g) {
-        const list = preview ? preview.sideWindows : null;
-        if (!enableFill || !list || list.length === 0 || g.width <= 0) {
+        const sides = preview && preview.sideWindows ? preview.sideWindows : [];
+        const parts = preview && preview.partWindows ? preview.partWindows : [];
+        const list = sides.concat(parts);
+        if (!enableFill || list.length === 0 || g.width <= 0) {
             return null;
         }
         const c = Workspace.cursorPos;

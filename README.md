@@ -156,8 +156,8 @@ follow the edges of the placed windows, so the space left free is filled
 exactly. To get maximize back, move the cursor away from
 the top edge and back.
 
-Next to windows placed full height (in a third, or filling the space next to
-one), the sides and corners of that screen no longer offer KWin's halves and
+Next to windows placed (in a third, or filling the space next to one, full
+height or in its top or bottom part), the sides and corners of that screen no longer offer KWin's halves and
 quarters:
 
 | Place | Offered |
