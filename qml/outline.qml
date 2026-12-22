@@ -44,7 +44,7 @@ QuickWindow.Window {
     readonly property real themeOpacity: 1.0     // opacity of the color scheme color (useAccentColor takes priority)
     readonly property real highlight: 0          // top highlight (0 = none); such a faint gradient shows horizontal bands
     readonly property real borderWidth: 1        // border width in px (0 = none)
-    readonly property color borderColor: "white" // border color
+    readonly property color borderColor: Qt.rgba(1, 1, 1, 0.35) // border color: translucent white
 
     readonly property int moveDuration: 280      // ms; lower = faster
     readonly property int moveEasing: Easing.OutQuart  // fast start, soft landing

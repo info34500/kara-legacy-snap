@@ -24,7 +24,7 @@ Kara Legacy Snap brings that behavior to KWin:
   the free space up to them. Windows placed side by side share
   their common edge, and get their original size back when dragged out.
 - **Inset from the screen edges** (8 px) with **rounded corners** (12 px) and a
-  1 px white border.
+  1 px translucent white border.
 - **Color**: fixed gray, your **accent color**, or your **color scheme's
   background** (light or dark).
 - **Opacity**: solid by default, or **translucent** so that the windows and
@@ -213,8 +213,9 @@ there is no blur.
 | Color scheme (`useThemeColor: true`) | `themeOpacity` | `readonly property real themeOpacity: 0.7` |
 | Fixed gray (`fillColor`) | the fourth value | `Qt.rgba(0.36, 0.36, 0.36, 0.7)` |
 
-The border keeps its own color; for a softer one, make it translucent too, for
-example `borderColor: Qt.rgba(1, 1, 1, 0.5)`.
+The border keeps its own color: white at 35 % by default. A fully white line,
+moving fast during the animation, can leave visible trails on high-contrast
+screens; set `borderColor: "white"` for a sharper line.
 
 ### All settings
 
@@ -226,7 +227,7 @@ example `borderColor: Qt.rgba(1, 1, 1, 0.5)`.
 | `themeOpacity` | `1.0` | opacity of the color scheme color (0 to 1) |
 | `fillColor` | `Qt.rgba(0.36, 0.36, 0.36, 1.0)` | fixed color, when both options above are off |
 | `borderWidth` | `1` | border width in px; `0` = no border |
-| `borderColor` | `"white"` | border color, e.g. `Qt.rgba(1, 1, 1, 0.5)` for a subtler line |
+| `borderColor` | `Qt.rgba(1, 1, 1, 0.35)` | border color; translucent, so a thin line moving during the animation does not leave a visible trail. `"white"` for a sharper line |
 | `highlight` | `0` | top highlight; keep at `0`, such a faint gradient shows visible bands |
 | `margin` | `8` | gap (px) from the screen edges; `0` = edge to edge |
 | `cornerRadius` | `12` | corner radius (px); `0` = square corners |
