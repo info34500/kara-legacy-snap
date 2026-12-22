@@ -146,36 +146,32 @@ the first three values for a lighter gray.
 KWin itself only knows halves, quarters and maximize. Kara Legacy Snap adds
 thirds on the top edge of the screen:
 
-On the top edge, with no window placed:
+On the top edge, the preview first offers maximize, wherever the cursor gets
+there. Sliding along the edge (by `slideDistance`, 100 px) then offers the third
+under the cursor: left, centre or right, each a third of the edge wide, also
+over a window already placed. After a shared edge was moved, these thirds
+follow the edges of the placed windows, so the space left free is filled
+exactly. To get maximize back, move the cursor away from
+the top edge and back.
 
-| Part of the top edge | Offered |
-|---|---|
-| left 33 % | left third |
-| middle 33 %, reached directly | maximize |
-| middle 33 %, sliding along the edge from a third | left two thirds up to the centre, then right two thirds |
-| right 33 % | right third |
-
-To get maximize back after sliding, move the cursor away from the top edge and
-back to its middle.
-
-Once a window is placed in a third or in two thirds, the screen is split in
-these two zones, and KWin's halves and quarters are no longer offered there:
+Next to windows placed full height (in a third, or filling the space next to
+one), the sides and corners of that screen no longer offer KWin's halves and
+quarters:
 
 | Place | Offered |
 |---|---|
-| sides of the screen | the zone on that side (1/3 or 2/3), free or taken |
-| corners on the 2/3 side | its top or bottom half |
-| corners on the 1/3 side | the third, always full height |
-| top edge, opposite to the placed window | the rest of the screen |
-| top edge, elsewhere | maximize |
+| side with a window placed against it | that window's zone |
+| free side | all the free space, up to the placed windows |
+| corners of a zone wider than half the screen (2/3) | its top or bottom half |
+| corners of a narrower zone (1/3) | the zone, always full height |
 
-Once both sides are taken, the left and right parts of the top edge both offer
-the zone on their side, and its middle maximizes. While a window is in one of
-KWin's halves or quarters, the top edge only maximizes, on its whole width.
+With three thirds side by side, each side offers its own third. While a window
+is in one of KWin's halves or quarters, the top edge only maximizes, on its
+whole width.
 
 - **Filling**: next to a window placed in a third (or filling the space next to
-  one) and still against that screen edge, the opposite half and quarters also
-  offer the rest of the screen, against that window, even after it was resized.
+  one) and still against that screen edge, the free side also offers the rest
+  of the screen, against that window, even after it was resized.
   A space freed by dragging a window out can be filled the same way.
   Two windows stacked against the same screen edge (top and bottom of the 2/3)
   count as one: the space next to them is filled too. When the edge between them
@@ -198,7 +194,8 @@ KWin's halves or quarters, the top edge only maximizes, on its whole width.
 
 Settings: `enableThirds: false` disables the thirds; `enableFill: false`
 disables the filling; `sideThirdZone` sets the width of each side part of the
-edge (`1 / 3` = three equal parts, `0.25` = 25 %).
+edge (`1 / 3` = three equal parts, `0.25` = 25 %); `slideDistance` sets how far
+to slide along the top edge before the thirds are offered.
 
 ### Transparency
 
@@ -239,6 +236,7 @@ example `borderColor: Qt.rgba(1, 1, 1, 0.5)`.
 | `enableThirds` | `true` | thirds on the top edge (see above) |
 | `enableFill` | `true` | offer the rest of the screen next to a placed window |
 | `sideThirdZone` | `1 / 3` | width of each side part of the top edge, as a fraction |
+| `slideDistance` | `100` | distance (px) to slide along the top edge before the thirds are offered |
 
 ## After a KWin update
 

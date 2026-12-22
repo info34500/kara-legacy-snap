@@ -54,18 +54,19 @@ QuickWindow.Window {
     readonly property int resizeTimeout: 350     // max ms to wait for the window to resize
     readonly property int margin: 8              // px gap from the screen edges
     readonly property real cornerRadius: 12      // px; 0 = square corners
-    // Thirds on the top edge: the left and right parts of the edge offer the
-    // left and right thirds, the middle maximizes, or offers two thirds when
-    // sliding from a third. Once a window is placed in a third or two thirds,
-    // KWin's halves and quarters are replaced by these two zones, on both
-    // sides; the corners on the 2/3 side offer its top or bottom half. The top
-    // edge offers the zone opposite to the placed window (both zones once both
-    // sides are taken) and maximizes elsewhere.
-    // With a window in a KWin half or quarter, the top edge only maximizes.
-    // Dragging the window out of a third gives it back its original size.
+    // Thirds on the top edge: reaching the edge always offers the whole
+    // screen; sliding along it (slideDistance) offers the third under the
+    // cursor: left, centre or right, also over a placed window. Next to the
+    // placed windows, the sides and corners offer the free space between them
+    // (2/3 next to a third, or its top or bottom half in the corners; a third
+    // is never cut). Their own side offers their zone, not KWin's halves and
+    // quarters. With a window in a KWin half or quarter, the top edge only
+    // maximizes. Dragging the window out of a third gives it back its
+    // original size.
     readonly property bool enableThirds: true
     readonly property bool enableFill: true       // next to a window in a side third, fill the rest of the screen
     readonly property real sideThirdZone: 1 / 3   // width of each side part of the edge (fraction)
+    readonly property int slideDistance: 100      // px along the top edge before the thirds are offered
     // -------------------------------------------------------------------------
 
     // Colors of the active color scheme (System Settings → Colors); they follow
@@ -109,10 +110,9 @@ QuickWindow.Window {
     property bool topEdge: false                 // KWin offers "maximize" right now
     property rect maxArea: Qt.rect(0, 0, 0, 0)   // the usable area of that screen
     property bool thirdMode: false               // a third is offered right now
-    property bool twoThirds: false               // ... or two thirds, from the same side
-    property bool slid: false                    // a third was offered since the cursor reached the top edge
-    property bool edgeFill: false                // the top edge offers the rest of the screen
-    property int thirdIndex: 1                   // 0 = left, 2 = right
+    property bool slid: false                    // the cursor slid along the top edge since it got there
+    property real arrivalX: 0                    // where the cursor reached the top edge
+    property int thirdIndex: 1                   // 0 = left, 1 = centre, 2 = right
     property bool thirdPending: false            // dropped on a third, window not placed yet
     property rect pendingThird: Qt.rect(0, 0, 0, 0)
     property int thirdAttempts: 0
@@ -161,53 +161,29 @@ QuickWindow.Window {
         return 1;
     }
 
-    // Space taken on each side of the screen under the cursor by the placed
-    // windows: { left, right } widths, 0 for a free side
-    function takenWidths() {
-        const taken = { left: 0, right: 0 };
-        const list = preview ? preview.sideWindows : null;
-        if (!enableFill || !list) {
-            return taken;
-        }
-        const c = Workspace.cursorPos;
-        for (let i = 0; i < list.length; ++i) {
-            const e = list[i];
-            if (c.x >= e.areaX && c.x < e.areaX + e.areaWidth && c.y >= e.areaY && c.y < e.areaY + e.areaHeight) {
-                if (e.left) {
-                    taken.left = Math.max(taken.left, e.x + e.width - e.areaX);
-                } else {
-                    taken.right = Math.max(taken.right, e.areaX + e.areaWidth - e.x);
-                }
-            }
-        }
-        return taken;
-    }
-
-    // Zone offered on the top edge, from the cursor position:
-    // - with no window placed, the left or right third on the side parts; the
-    //   middle maximizes when reached directly, but offers two thirds when
-    //   the cursor slides along the edge from a third: the left two thirds
-    //   up to the centre, then the right ones;
-    // - with a window placed on one side, the opposite part offers the rest
-    //   of the screen, the others maximize;
-    // - with both sides taken, the side parts offer the zone in place on that
-    //   side, the middle maximizes.
+    // Zone offered on the top edge: the whole screen where the cursor gets
+    // there; once it has slid along the edge, the third under it (left,
+    // centre or right), even over a placed window. Leaving the edge gives the
+    // whole screen back.
     function updateEdgeThird() {
-        const part = edgePart();
-        const taken = takenWidths();
-        const left = taken.left > 0;
-        const right = taken.right > 0;
-        const empty = !left && !right;
-        if (empty && part !== 1) {
+        if (!slid && Math.abs(Workspace.cursorPos.x - arrivalX) >= slideDistance) {
             slid = true;
         }
-        thirdMode = empty && (part !== 1 || slid);
-        twoThirds = thirdMode && part === 1;
-        edgeFill = (part === 0 && right) || (part === 2 && left);
-        if (part !== 1) {
-            thirdIndex = part;
-        } else if (twoThirds) {
-            thirdIndex = Workspace.cursorPos.x < maxArea.x + maxArea.width / 2 ? 0 : 2;
+        thirdMode = slid;
+        thirdIndex = edgePart();
+        // The third under the cursor, with its boundaries moved to the placed
+        // windows (edgeThirdRect)
+        const x = Workspace.cursorPos.x;
+        const left = edgeThirdRect(0);
+        const centre = edgeThirdRect(1);
+        if (thirdIndex === 1 && x < left.x + left.width) {
+            thirdIndex = 0;
+        } else if (thirdIndex === 0 && x >= centre.x) {
+            thirdIndex = 1;
+        } else if (thirdIndex === 2 && x < centre.x + centre.width) {
+            thirdIndex = 1;
+        } else if (thirdIndex === 1 && x >= centre.x + centre.width) {
+            thirdIndex = 2;
         }
     }
 
@@ -218,17 +194,20 @@ QuickWindow.Window {
             // maximizes
             topEdge = false;
             thirdMode = false;
-            edgeFill = false;
             slid = false;
             updateLiveTarget();
             return;
         }
+        const wasTop = topEdge;
         topEdge = isMaximizeZone(g);
         if (!topEdge) {
             thirdMode = false;
-            edgeFill = false;
             slid = false;
         } else {
+            if (!wasTop) {
+                arrivalX = Workspace.cursorPos.x;
+                slid = false;
+            }
             maxArea = g;
             updateEdgeThird();
         }
@@ -270,74 +249,103 @@ QuickWindow.Window {
         return same;
     }
 
-    // Zone offered instead of KWin's half or quarter g on a screen with a
-    // window placed on a side; null if it does not apply. The screen is split
-    // at the edge of the placed windows (1/3 and 2/3): each side offers its
-    // zone, free or taken. The corners offer the top or bottom half of the
-    // wide zone, and the whole height of the narrow one.
+    // Zone offered instead of KWin's half or quarter g on a screen with
+    // windows placed full height (preview.sideWindows: against the left or
+    // right edge, or in the middle); null if it does not apply. Each side
+    // offers its own zone if a window is placed against it, otherwise the
+    // free space up to the placed windows. The corners offer the top or
+    // bottom half of a zone wider than half the screen, and the whole height
+    // of a narrower one (a third is never cut).
     function fillRect(g) {
         const list = preview ? preview.sideWindows : null;
         if (!enableFill || !list || list.length === 0 || g.width <= 0) {
             return null;
         }
         const c = Workspace.cursorPos;
-        let area = null;
-        let left = null;   // right edge of the window in the left third
-        let right = null;  // left edge of the window in the right third
+        let a = null;
+        const wins = [];
         for (let i = 0; i < list.length; ++i) {
             const e = list[i];
             if (c.x < e.areaX || c.x >= e.areaX + e.areaWidth || c.y < e.areaY || c.y >= e.areaY + e.areaHeight) {
                 continue; // another screen
             }
-            area = Qt.rect(e.areaX, e.areaY, e.areaWidth, e.areaHeight);
-            if (e.left) {
-                left = (left === null) ? e.x + e.width : Math.max(left, e.x + e.width);
-            } else {
-                right = (right === null) ? e.x : Math.min(right, e.x);
-            }
+            a = Qt.rect(e.areaX, e.areaY, e.areaWidth, e.areaHeight);
+            wins.push(e);
         }
-        if (!area) {
+        if (!a) {
             return null;
         }
-        const a = area;
         const near = function (u, v) { return Math.abs(u - v) <= 3; };
-        const leftWidth = (left !== null ? left : right) - a.x;
-        const rightEdge = (right !== null) ? right : left;
-        const rightWidth = a.x + a.width - rightEdge;
         const onLeft = near(g.x, a.x) && g.x + g.width < a.x + a.width - 3;
         const onRight = near(g.x + g.width, a.x + a.width) && g.x > a.x + 3;
         if (!onLeft && !onRight) {
             return null; // maximize
         }
-        const x = onLeft ? a.x : rightEdge;
-        const width = onLeft ? leftWidth : rightWidth;
-        const split = splitHeight(g, a, onLeft);
-        if (split && width >= 100) {
-            return Qt.rect(x, split.y, width, split.height);
+        let x0 = a.x;
+        let x1 = a.x + a.width;
+        if (onLeft) {
+            const own = wins.filter(function (e) { return e.left; });
+            x1 = own.length > 0 ? Math.max.apply(null, own.map(function (e) { return e.x + e.width; }))
+                                : Math.min.apply(null, wins.map(function (e) { return e.x; }));
+        } else {
+            const own = wins.filter(function (e) { return !e.left && !e.middle; });
+            x0 = own.length > 0 ? Math.min.apply(null, own.map(function (e) { return e.x; }))
+                                : Math.max.apply(null, wins.map(function (e) { return e.x + e.width; }));
         }
-        const narrow = width < (onLeft ? rightWidth : leftWidth) - 3;
-        const r = narrow ? Qt.rect(x, a.y, width, a.height) : Qt.rect(x, g.y, width, g.height);
-        return r.width >= 100 ? r : null;
+        const width = x1 - x0;
+        if (width < 100) {
+            return null;
+        }
+        const split = splitHeight(g, a, onLeft);
+        if (split) {
+            return Qt.rect(x0, split.y, width, split.height);
+        }
+        const wide = width >= a.width / 2 - 3;
+        return wide ? Qt.rect(x0, g.y, width, g.height) : Qt.rect(x0, a.y, width, a.height);
+    }
+
+    // Third i of the top edge, following the placed windows: each inner
+    // boundary of the equal thirds snaps to the nearest edge of a window
+    // placed full height (preview.sideWindows) within a sixth of the screen,
+    // so the free space left by a resized window is filled exactly
+    function edgeThirdRect(i) {
+        const r = thirdRect(i);
+        const a = maxArea;
+        const list = preview ? preview.sideWindows : null;
+        if (!enableFill || !list || list.length === 0) {
+            return r;
+        }
+        const edges = [];
+        for (let k = 0; k < list.length; ++k) {
+            const e = list[k];
+            if (Math.abs(e.areaX - a.x) > 3 || Math.abs(e.areaY - a.y) > 3) {
+                continue; // another screen
+            }
+            edges.push(e.x, e.x + e.width);
+        }
+        const snap = function (b) {
+            let best = b;
+            let dist = a.width / 6;
+            for (let k = 0; k < edges.length; ++k) {
+                const d = Math.abs(edges[k] - b);
+                if (edges[k] > a.x + 3 && edges[k] < a.x + a.width - 3 && d < dist) {
+                    dist = d;
+                    best = edges[k];
+                }
+            }
+            return best;
+        };
+        const x0 = (i === 0) ? a.x : snap(r.x);
+        const x1 = (i === 2) ? a.x + a.width : snap(r.x + r.width);
+        return (x1 - x0 >= 100) ? Qt.rect(x0, a.y, x1 - x0, a.height) : r;
     }
 
     function updateLiveTarget() {
         let r = null;
         if (thirdMode) {
-            r = thirdRect(thirdIndex);
-            if (twoThirds) {
-                // The rest of the screen next to the opposite third
-                const o = thirdRect(2 - thirdIndex);
-                const a = maxArea;
-                r = (thirdIndex === 0) ? Qt.rect(a.x, a.y, o.x - a.x, a.height)
-                                       : Qt.rect(o.x + o.width, a.y, a.x + a.width - o.x - o.width, a.height);
-            }
-        } else if (edgeFill) {
-            // As the half on that side does
-            const half = maxArea.width / 2;
-            const x = thirdIndex === 2 ? maxArea.x + half : maxArea.x;
-            r = fillRect(Qt.rect(x, maxArea.y, half, maxArea.height));
+            r = edgeThirdRect(thirdIndex);
         } else if (outline.active && !isMaximizeZone(outline.geometry)) {
-            r = fillRect(outline.geometry); // half or quarter next to a placed window
+            r = fillRect(outline.geometry); // half or quarter next to placed windows
         }
         liveTarget = r ? r : Qt.rect(0, 0, 0, 0);
     }
@@ -363,7 +371,6 @@ QuickWindow.Window {
         liveTarget = Qt.rect(0, 0, 0, 0);
         topEdge = false;
         thirdMode = false;
-        edgeFill = false;
         slid = false;
     }
 
@@ -424,8 +431,8 @@ QuickWindow.Window {
             zone = outline.geometry;
         }
         thirdMode = false;
-        edgeFill = false;
         slid = false;
+        topEdge = false; // the next drag reaches the edge anew
         liveTarget = Qt.rect(0, 0, 0, 0);
         // Let KWin finish handling the drop before deciding
         Qt.callLater(decideHide);

@@ -208,7 +208,8 @@ private:
     }
 
     // Windows placed by the preview (in a third, or filling the space next to
-    // one) that are against the left or right screen edge, full height and
+    // one) that are against the left or right screen edge or in the middle
+    // (centre third), full height and
     // visible, for the preview: the next snap may fill the rest of the screen
     // next to them. Windows stacked against the same edge (top and bottom of
     // the 2/3) count as one when together they cover the full height;
@@ -253,6 +254,12 @@ private:
             const bool left = qAbs(g.x() - area.x()) <= 8;
             const bool right = !left && g.right() >= area.right() - 48;
             if (left == right) {
+                // Neither side: a third in the middle of the screen
+                if (fullHeight) {
+                    QVariantMap entry = entryFor(g, false, area);
+                    entry[QStringLiteral("middle")] = true;
+                    list.append(entry);
+                }
                 continue;
             }
             if (fullHeight) {
