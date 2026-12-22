@@ -149,7 +149,9 @@ thirds on the top edge of the screen:
 On the top edge, the preview first offers maximize, wherever the cursor gets
 there. Sliding along the edge (by `slideDistance`, 100 px) then offers the third
 under the cursor: left, centre or right, each a third of the edge wide, also
-over a window already placed. After a shared edge was moved, these thirds
+over a window already placed. Once KWin's top quarter is shown (a top
+corner, reached from the top or the side), sliding along the top edge offers
+the thirds at once, without maximize. After a shared edge was moved, these thirds
 follow the edges of the placed windows, so the space left free is filled
 exactly. To get maximize back, move the cursor away from
 the top edge and back.

@@ -56,7 +56,8 @@ QuickWindow.Window {
     readonly property real cornerRadius: 12      // px; 0 = square corners
     // Thirds on the top edge: reaching the edge always offers the whole
     // screen; sliding along it (slideDistance) offers the third under the
-    // cursor: left, centre or right, also over a placed window. Next to the
+    // cursor: left, centre or right, also over a placed window; coming from
+    // a top quarter along the edge, at once. Next to the
     // placed windows, the sides and corners offer the free space between them
     // (2/3 next to a third, or its top or bottom half in the corners; a third
     // is never cut). Their own side offers their zone, not KWin's halves and
@@ -112,6 +113,9 @@ QuickWindow.Window {
     property bool thirdMode: false               // a third is offered right now
     property bool slid: false                    // the cursor slid along the top edge since it got there
     property real arrivalX: 0                    // where the cursor reached the top edge
+    property bool topQuarter: false              // KWin offers a top quarter (top corner)
+    property rect quarterZone: Qt.rect(0, 0, 0, 0) // that quarter
+    property real quarterTime: 0                 // when it was last offered (ms)
     property int thirdIndex: 1                   // 0 = left, 1 = centre, 2 = right
     property bool thirdPending: false            // dropped on a third, window not placed yet
     property rect pendingThird: Qt.rect(0, 0, 0, 0)
@@ -145,7 +149,32 @@ QuickWindow.Window {
     // left and right edges (where KWin offers halves and quarters)
     function isMaximizeZone(g) {
         const c = Workspace.cursorPos;
-        return g.width > 0 && c.y <= g.y + 6 && c.x > g.x + 20 && c.x < g.x + g.width - 20;
+        if (g.width <= 0 || c.y > g.y + 6 || c.x < g.x || c.x > g.x + g.width) {
+            return false;
+        }
+        // KWin's top quarters start at the top edge too, with the cursor
+        // anywhere in the corner: the maximize zone covers the whole screen,
+        // a quarter only half of it
+        const screen = Workspace.screenAt ? Workspace.screenAt(c) : null;
+        if (screen && screen.geometry && screen.geometry.height > 0) {
+            return g.width > screen.geometry.width * 0.75 && g.height > screen.geometry.height * 0.75;
+        }
+        return c.x > g.x + 20 && c.x < g.x + g.width - 20;
+    }
+
+    // One of KWin's top quarters: at the top of the screen, half its width
+    // and height
+    function isTopQuarter(g) {
+        if (g.width <= 0) {
+            return false;
+        }
+        const c = Workspace.cursorPos;
+        const screen = Workspace.screenAt ? Workspace.screenAt(c) : null;
+        if (screen && screen.geometry && screen.geometry.height > 0) {
+            const sg = screen.geometry;
+            return Math.abs(g.y - sg.y) <= 3 && g.width < sg.width * 0.75 && g.height < sg.height * 0.75;
+        }
+        return c.y <= g.y + 6;
     }
 
     // Part of the top edge under the cursor: 0 = left, 1 = middle, 2 = right
@@ -199,14 +228,34 @@ QuickWindow.Window {
             return;
         }
         const wasTop = topEdge;
-        topEdge = isMaximizeZone(g);
+        const c = Workspace.cursorPos;
+        const q = quarterZone;
+        // Leaving a top quarter along the top edge: KWin offers maximize while
+        // the cursor is still near the screen side, where isMaximizeZone()
+        // does not see the top edge yet. It is the top edge already.
+        // KWin may hide its outline for a moment between the two zones: the
+        // quarter counts if it was offered just before
+        const recentQuarter = topQuarter || Date.now() - quarterTime < 800;
+        const fromTopQuarter = recentQuarter && c.y <= g.y + 6 && Math.abs(g.y - q.y) <= 3
+            && g.width >= q.width * 2 - 3 && c.x >= q.x - 60 && c.x <= q.x + q.width + 60;
+        topEdge = isMaximizeZone(g) || fromTopQuarter;
+        // KWin's top quarter shown, reached along the top edge or the side
+        topQuarter = !topEdge && isTopQuarter(g);
+        if (topQuarter) {
+            quarterZone = Qt.rect(g.x, g.y, g.width, g.height);
+            quarterTime = Date.now();
+        } else if (topEdge) {
+            quarterTime = 0; // used
+        }
         if (!topEdge) {
             thirdMode = false;
             slid = false;
         } else {
             if (!wasTop) {
-                arrivalX = Workspace.cursorPos.x;
-                slid = false;
+                arrivalX = c.x;
+                // Coming from a top quarter along the edge: already a slide,
+                // the thirds are offered at once
+                slid = fromTopQuarter;
             }
             maxArea = g;
             updateEdgeThird();
@@ -433,6 +482,7 @@ QuickWindow.Window {
         thirdMode = false;
         slid = false;
         topEdge = false; // the next drag reaches the edge anew
+        topQuarter = false;
         liveTarget = Qt.rect(0, 0, 0, 0);
         // Let KWin finish handling the drop before deciding
         Qt.callLater(decideHide);
@@ -530,6 +580,14 @@ QuickWindow.Window {
     Connections {
         target: Workspace
         function onCursorPosChanged() {
+            if (!root.topEdge && root.enableThirds && outline.active && root.previewShown()
+                && root.isMaximizeZone(outline.geometry)) {
+                // The cursor got to the top edge without a zone change (KWin
+                // already offered maximize near the screen side)
+                root.updateMode(outline.geometry);
+                root.moveTo(root.target());
+                return;
+            }
             if (root.topEdge && root.enableThirds && outline.active && root.previewShown()) {
                 // A copy: reading a rect property gives a live reference
                 const t = root.liveTarget;
