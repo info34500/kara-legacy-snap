@@ -19,9 +19,9 @@ Kara Legacy Snap brings that behavior to KWin:
 - **Stays under the dragged window**, not on top of it.
 - **Smooth transitions**: the preview grows out of the window, then slides between
   zones (quarter, half, maximized) instead of restarting.
-- **1/3 and 2/3 on the top edge**: the left and right parts of the top edge snap
-  the window to the left or right third of the screen; next to a placed third,
-  the opposite half and quarters offer the rest of the screen (2/3). Windows placed side by side share
+- **Thirds on the top edge**: the top edge first maximizes; sliding along it
+  offers the left, centre or right third. Next to placed windows, the sides fill
+  the free space up to them. Windows placed side by side share
   their common edge, and get their original size back when dragged out.
 - **Inset from the screen edges** (8 px) with **rounded corners** (12 px) and a
   1 px white border.
@@ -162,7 +162,7 @@ quarters:
 |---|---|
 | side with a window placed against it | that window's zone |
 | free side | all the free space, up to the placed windows |
-| corners of a zone wider than half the screen (2/3) | its top or bottom half |
+| corners of a zone wider than half the screen | its top or bottom half |
 | corners of a narrower zone (1/3) | the zone, always full height |
 
 With three thirds side by side, each side offers its own third. While a window
@@ -173,9 +173,10 @@ whole width.
   one) and still against that screen edge, the free side also offers the rest
   of the screen, against that window, even after it was resized.
   A space freed by dragging a window out can be filled the same way.
-  Two windows stacked against the same screen edge (top and bottom of the 2/3)
-  count as one: the space next to them is filled too. When the edge between them
-  was moved, the corner left free is filled up to that edge.
+  Two windows stacked against the same screen edge, one filling the top and the
+  other the bottom of the free space, count as one: the space next to them is
+  filled too. When the edge between them was moved, the corner left free is
+  filled up to that edge.
 - **Shared edge**: the windows placed by the preview are linked. Resizing one by
   an edge it shares with another (side by side, or one above the other) moves
   that edge for both; windows aligned on that edge follow too.
